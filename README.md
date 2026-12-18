@@ -42,10 +42,12 @@
 
 ## 安装
 
-标准安装方式是把仓库里已构建好的插件文件复制到 OpenCode 配置目录。不构建、不联网、不改配置文件。
+标准安装方式是把仓库里已构建好的插件文件复制到 OpenCode 配置目录。安装脚本不构建、不联网、不改配置文件。
+
+克隆走 HTTPS，匿名只读，不需要 GitHub 账号、SSH 密钥或仓库访问权限。
 
 ```sh
-git clone git@github.com:xxmawhu/opencode-compact-resume.git
+git clone https://github.com/xxmawhu/opencode-compact-resume.git
 cd opencode-compact-resume
 bash install.sh
 ```
@@ -158,7 +160,7 @@ opencode plugin add git+https://github.com/xxmawhu/opencode-compact-resume.git
 }
 ```
 
-说明符必须保持裸 URL。宿主按最后一个 `@` 切分 `name@version`，`name@git+https://…` 会被当作 `name` 加版本并回落到 registry；同理不要用 `git+ssh://git@github.com/…`。
+说明符必须保持裸 URL。宿主按最后一个 `@` 切分 `name@version`，`name@git+https://…` 会被当作 `name` 加版本并回落到 registry；同理不要用 SSH 协议的说明符。
 
 #### OpenCode v1（1.18.14 实测）
 
