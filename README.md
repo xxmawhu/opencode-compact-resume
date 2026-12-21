@@ -165,7 +165,7 @@ OpenCode v1 在压缩后追加一个通用的合成“继续”回合。若该�
   该故障没有插件日志，因为 `import` 在钩子注册前就失败。
 - **1.x 宿主用 `setup` 加载插件**：部分 1.x 宿主把经典 input（`client` / `directory`）传给 `setup`。入口识别该形态后转交 `server()`，返回 v1 钩子表，提醒照常工作；若该 input 没有 `session.promptAsync` / `session.prompt`，插件保持 inert，仅在 `verbose` 下记一条 `info`，不再每次启动打印告警。1.18.14 实测只调用 `server()`。
 - **v2 加载日志出现 `resume inactive`**：只有带 `session` 域的 v2 形态 ctx 才会告警。缺 `event.subscribe` 时告警附带 `keys` / `session` / `event` / `subscribe` / `directory`，可直接报告宿主路径；缺 `session.synthetic` 与 `session.prompt` 时另一条告警。非 v2 形态的 ctx（如宿主检查调用、`{}`）静默 inert，不再打印该行。
-- **v2 安装失败**：确认包名写成裸名 `opencode-compact-resume`；带 `@` 的说明符按最后一个 `@` 切分，格式错误会回落或解析失败。
+- **v2 安装失败**：确认包名写成裸名 `opencode-compact-resume`（或 `opencode-compact-resume@<version>`），且 npm registry 可访问；查看宿主日志中的 `Failed to install plugin`。
 - **两个宿主都装不上**：确认 npm registry 可访问、包名拼写正确；包已包含构建好的 `dist/`，宿主安装不需要构建依赖。查看宿主日志中的 `Failed to install plugin`。
 - **提醒文案没生效**：v1 需使用元组选项或环境变量；v2 在插件加载时读取 `options` 字段。
 - **同一会话收到两条提醒**：插件被注册了两次，或宿主重复派发同一压缩事件；确认插件只注册一次。
@@ -191,4 +191,4 @@ npm run build                  # 重建 dist/
 3. 工作流运行 `npm ci`、`npm run check`、校验标签与版本一致后执行 `npm publish --access public`。
 4. 核对上线：`npm view opencode-compact-resume versions --json` 与 `npm view opencode-compact-resume dist-tags --json`。
 
-新包首次发布须先在本地完成（npm 只允许已存在的包配置 Trusted Publisher）：`npm login` 后执行 `npm publish --access public`，再到 npmjs.com 配置 Trusted Publisher（仓库 `xxmawhu/opencode-compact-resume`，workflow 文件名 `publish.yml`，勾选 `Allow npm publish`）。后续版本全部由标签触发工作流发布。
+新包首次发布须先在本地完成（npm 只允许已存在的包配置 Trusted Publisher）：`npm login` 后执行 `npm publish --access public`，再配置 Trusted Publisher（仓库 `xxmawhu/opencode-compact-resume`，workflow 文件名 `publish.yml`，勾选 `Allow npm publish`，或执行 `npm trust github opencode-compact-resume --file publish.yml --repo xxmawhu/opencode-compact-resume --allow-publish --yes --browser=false`）。后续版本全部由标签触发工作流发布。
