@@ -26,15 +26,6 @@ export default tseslint.config(
     },
   },
   {
-    // The install/ entry is a copy-only template: plain TypeScript syntax with
-    // no project references, so it is parsed without type information.
-    files: ["install/**/*.ts"],
-    languageOptions: {
-      parser: tseslint.parser,
-      parserOptions: { project: false },
-    },
-  },
-  {
     files: ["tests/**/*.mjs", "*.js"],
     ...tseslint.configs.disableTypeChecked,
     languageOptions: {

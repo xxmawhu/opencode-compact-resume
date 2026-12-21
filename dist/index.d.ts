@@ -7,6 +7,5 @@ export interface HybridPlugin {
 }
 declare const plugin: HybridPlugin;
 export default plugin;
-export { DEFAULT_TEXT, PLUGIN_ID } from "./constants.js";
 export type { RawOptions, ResumeConfig } from "./options.js";
 //# sourceMappingURL=index.d.ts.map

@@ -73,5 +73,4 @@ const plugin = {
     server: createServer,
 };
 export default plugin;
-export { DEFAULT_TEXT, PLUGIN_ID } from "./constants.js";
 //# sourceMappingURL=index.js.map

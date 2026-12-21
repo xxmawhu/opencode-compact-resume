@@ -42,163 +42,74 @@
 
 ## 安装
 
-标准安装方式是把仓库里已构建好的插件文件复制到 OpenCode 配置目录。安装脚本不构建、不联网、不改配置文件。
+插件以 npm 包 `opencode-compact-resume` 发布，按 OpenCode 官方方式安装。
 
-克隆走 HTTPS，匿名只读，不需要 GitHub 账号、SSH 密钥或仓库访问权限。
-
-```sh
-git clone https://github.com/xxmawhu/opencode-compact-resume.git
-cd opencode-compact-resume
-bash install.sh
-```
-
-| 目标路径                                     | 作用                          |
-| -------------------------------------------- | ----------------------------- |
-| `<config>/plugin/opencode-compact-resume.ts` | 本地插件入口（v1 / v2）       |
-| `<config>/opencode-compact-resume-lib/`      | 编译后的模块与 `package.json` |
-
-模块目录刻意放在 `plugin/` 之外：opencode2 会把 `plugin/` 下每个一级子目录当作插件包加载，放在里面会同一次启动加载两次，只靠宿主按 `id` 去重才不会重复执行。本仓不依赖该隐式行为。
-
-`<config>` 默认 `${XDG_CONFIG_HOME:-$HOME/.config}/opencode`，可用 `OPENCODE_CONFIG_DIR` 覆盖：
+### OpenCode v2
 
 ```sh
-OPENCODE_CONFIG_DIR=/path/to/opencode bash install.sh
+opencode plugin add opencode-compact-resume
 ```
 
-更新：`git pull && bash install.sh`；卸载：`bash install.sh --uninstall`。脚本只复制文件，重复执行覆盖旧副本。`dist/` 随后续提交更新；改动源码后先 `npm ci && npm run build` 再提交。
-
-升级必须重跑 `install.sh`：`git pull` 只更新仓库，已安装副本不会被改写。旧版安装器留下的模块目录可能是 `2700`，重跑后才会变成可穿越的目录。旧版把模块目录放在 `plugin/opencode-compact-resume/`，重跑会移到 `opencode-compact-resume-lib/` 并删除旧目录。
-
-安装产物固定为目录 `0755`、文件 `0644`。OpenCode 可能以另一个账号运行（运行账号 ≠ 执行 `install.sh` 的账号），目录不可穿越时 `import` 会在插件加载前失败，压缩后就不会有注入且没有插件日志。脚本在安装末尾校验这两项，不满足即报错退出。
-
-安装与卸载写的日志和失败提示：
-
-- 记录位置：仓库 `log/install.YYYYMMDD.log`，行格式 `[时间] [级别] [stage:install] 消息`。
-- `OPENCODE_INSTALL_LOG_DIR` 改日志目录；目录不可写时降级为只打印 stderr。
-- 失败时屏幕额外打印 `详见 <日志路径>`。
-- repo-keeper 部署副本由 `post-merge` 调 `scripts/post-merge-hook.sh`，完整输出落 `log/post-merge-hook.YYYYMMDD.log`。
-- `--verify` 只读，不写日志。
-
-安装后可用只读自检确认宿主可读：
-
-```sh
-bash install.sh --verify
-```
-
-输出包含配置目录属主、当前账号、每个产物的模式与 `.install-info` 标记；失败非 0 退出。若 `plugin/opencode-compact-resume/` 仍在（旧布局），自检同样失败并提示重跑安装。
-
-若曾用下面的宿主原生方式注册过本插件，先删掉 `opencode.json` 里的条目再运行 `install.sh`，否则同一次压缩会注入两条提醒。安装脚本发现残留注册会打印 warning。
-
-### 安装契约（OpenCode 插件安装布局与双代入口契约 v1）
-
-| 条款                  | 本仓落地                                                                                                                                                               |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1 扫描区只放入口     | `<config>/plugin/` 只有 `opencode-compact-resume.ts`；遗留 `plugin/opencode-compact-resume/` 与 `plugin/opencode-compact-resume-lib/` 由安装器删除                     |
-| R2 共享库外置         | 库在 `<config>/opencode-compact-resume-lib/`；入口 `import "../opencode-compact-resume-lib/index.js"`（库内 `package.json` 为 `type: module`，ESM 语义与 `.mjs` 等价） |
-| R3 默认导出形态       | 单一对象 `{ id, setup, server }`；无函数默认导出，无命名导出                                                                                                           |
-| R4 单次生效           | 单入口混合对象，两个宿主各加载一次；每进程激活 1 次，不依赖宿主按 `id` 去重                                                                                            |
-| R5 能力守卫           | `setup` / `server` 先判类型再调用；v1 形态 input 转交 `server()` 返回钩子表；缺能力时 inert，不抛错                                                                    |
-| R6 幂等安装与遗留清理 | 重复安装结果一致；内容未变不更新时间戳；模块目录先同级暂存再 `rename`，入口用同目录临时文件 + `mv`；删除历史扫描路径                                                   |
-| R7 零告警验收         | 两个宿主各跑 ≥3 轮：`failed to load plugin` = 0，每进程加载/激活 = 1                                                                                                   |
-| R8 日志语义           | 设计内降级用 `info`（默认不输出）；`warn` 只用于能力缺失等真实降级且附可核验原因。宿主不提供文件日志 API，插件日志经宿主日志通道输出                                   |
-
-零告警验收（隔离配置目录执行；`find` 只允许出现宿主原生插件包，本插件路径必须为空）：
-
-```sh
-CFG=${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}
-find "$CFG/plugin" "$CFG/plugins" -mindepth 1 -maxdepth 2 -type d
-```
-
-按代次分别验收，不要混跑：`opencode debug info` 只存在于 v1，v2 下执行返回非 0、计数恒为 0。
-
-**OpenCode v2**（`opencode --version` 输出 v2.x）。判据是启动日志里的加载行，必须在新建的空配置目录内执行，否则计数包含其他插件：
-
-```sh
-CFG=$(mktemp -d)
-OPENCODE_CONFIG_DIR="$CFG" bash install.sh
-LOG=$(mktemp)
-OPENCODE_CONFIG_DIR="$CFG" opencode --standalone --print-logs --log-level debug run hi --model nonexistent/nonexistent >"$LOG" 2>&1
-grep -c 'msg="loading plugin"' "$LOG"     # 期望 1
-grep -c 'failed to load plugin' "$LOG"    # 期望 0
-```
-
-`hi --model nonexistent/nonexistent` 只为拉起宿主并加载插件，命令以非 0 退出属正常；只看上述两项计数。
-
-**OpenCode v1**（`opencode --version` 输出 1.x）：
-
-```sh
-opencode debug info | grep -c opencode-compact-resume   # 期望 ≥1（只表示被发现）
-opencode run hi --model nonexistent/nonexistent --print-logs --log-level DEBUG 2>&1 | grep -c 'failed to load plugin'   # 期望 0
-```
-
-同一代次内重复 ≥3 轮，计数一致即通过。
-
-### 自动部署（repo-keeper 拉取侧）
-
-由 repo-keeper 拉取的部署副本，例如 `regular_task/opencode-compact-resume`，靠 `post-merge` stage 在更新后执行 `install.sh`。
-repo-keeper 按 `stages: [...]` 安装 git hook，该 stage 必须写成单行数组。
-多行序列写法目前不会被识别（已报 repo-keeper issue `921be6a4`）。
-
-### 备选：宿主原生安装
-
-#### OpenCode v2
-
-```sh
-opencode plugin add git+https://github.com/xxmawhu/opencode-compact-resume.git
-```
-
-`plugin add` 负责安装并写入配置，跟随默认分支取最新版本，安装由宿主完成。需要自定义选项时改 `opencode.jsonc`：
+`plugin add` 安装并写入全局配置 `plugins`。需要自定义选项时改 `opencode.jsonc`：
 
 ```jsonc
 {
   "plugins": [
     {
-      "package": "git+https://github.com/xxmawhu/opencode-compact-resume.git",
+      "package": "opencode-compact-resume",
       "options": { "text": "继续未完成的任务。" },
     },
   ],
 }
 ```
 
-说明符必须保持裸 URL。宿主按最后一个 `@` 切分 `name@version`，`name@git+https://…` 会被当作 `name` 加版本并回落到 registry；同理不要用 SSH 协议的说明符。
+常用命令：`opencode plugin list` 查看，`opencode plugin update` 更新，`opencode plugin remove opencode-compact-resume` 卸载。
 
-#### OpenCode v1（1.18.14 实测）
+### OpenCode v1（1.18.14 实测）
 
-v1 以对象入口加载插件：宿主调用默认导出的 `server()`。本仓在 `1.18.14` 实测通过；更旧版本未验证。本地复制安装的入口与这里使用同一个对象定义。
-
-`opencode.json`：
+v1 在 `opencode.json` 的 `plugin` 数组写 npm 包名，宿主启动时自动安装：
 
 ```jsonc
 {
-  "plugin": ["git+https://github.com/xxmawhu/opencode-compact-resume.git"],
+  "plugin": ["opencode-compact-resume"],
 }
 ```
 
-宿主启动时自动安装。带选项用元组形式：
+带选项用元组：
 
 ```jsonc
 {
-  "plugin": [
-    [
-      "git+https://github.com/xxmawhu/opencode-compact-resume.git",
-      { "text": "继续未完成的任务。" },
-    ],
-  ],
+  "plugin": [["opencode-compact-resume", { "text": "继续未完成的任务。" }]],
 }
 ```
 
-### 重启宿主
+v1 没有 `plugin add` 命令；修改配置后重启宿主。
 
-插件在启动时加载，修改配置后重启 OpenCode。之后取最新：v2 用 `opencode plugin update`，v1 重新安装或重启宿主。
+### 包结构
 
-## 验证安装
+- 入口：`exports["."]` 指向 `dist/index.js`（纯 ESM），默认导出单一混合对象 `{ id, setup, server }`。
+- 运行时无命名导出：v1 把命名导出当作插件函数，导出值会触发加载错误。
+- 无运行时依赖，只使用宿主 API；`files` 只含 `dist`、`README.md`、`LICENSE`。
+- 单次生效：同一进程内两个宿主各加载一次，不依赖宿主按 `id` 去重。
+- 能力守卫：`setup` / `server` 先判类型再调用；v1 形态 input 转交 `server()`；缺能力时 inert，不抛错。
+- 日志语义：设计内降级用 `info`（默认不输出）；`warn` 只用于能力缺失等真实降级并附原因；日志经宿主日志通道输出。
 
-1. `bash install.sh --verify` 退出码为 0，且副本目录显示 `drwxr-xr-x`（或带 setgid 的 `drwxr-sr-x`）。重复执行 `install.sh` 输出 `unchanged`，副本时间戳不变。
-2. opencode2 只加载一个入口：启动日志中 `msg="loading plugin"` 恰有 1 条（本插件入口），`failed to load plugin` 为 0。`debug info` / `plugin list` 只表示被发现，不能替代加载日志。
-3. v1 检查 `run` 日志有无插件加载错误；`debug info` 只表示被发现。
-4. 两个宿主各重复 ≥3 轮，计数一致（零告警验收，见「安装契约」）。
-5. 在任意会话触发一次压缩。
-6. 会话收到一次提醒。
+### 从旧版本地复制安装迁移
+
+旧版通过 `install.sh` 把文件复制到配置目录。迁移到 npm 安装前先删除旧副本，否则会重复加载并注入两条提醒：
+
+```sh
+rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/plugin/opencode-compact-resume.ts"
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/opencode-compact-resume-lib"
+```
+
+同时检查 `opencode.json(c)` 是否仍有旧的本仓条目，确保只保留 npm 安装写入的一条。
+
+### 验证安装
+
+1. v2：`opencode plugin list` 列出 `opencode-compact-resume`；启动日志中 `msg="loading plugin"` 含本插件且 `failed to load plugin` 为 0。
+2. v1：`opencode debug info` 的 `plugins:` 列表包含 `opencode-compact-resume`，`run` 日志无插件加载错误。
+3. 在任意会话触发一次压缩，会话收到一次提醒。
 
 ## 选项
 
@@ -249,14 +160,13 @@ OpenCode v1 在压缩后追加一个通用的合成“继续”回合。若该�
 
 ## 排障
 
-- **压缩后没有提醒**：先确认未设置 `OPENCODE_COMPACT_RESUME_DISABLED`、会话不是子会话、插件入口已加载（v1 查 `opencode debug info` 的 `plugins:` 列表，v2 无该子命令，查启动日志的 `msg="loading plugin"`）。
-  再运行 `bash install.sh --verify`，非 0 退出时按输出修复；常见原因是模块目录对宿主账号不可穿越，或旧布局的 `plugin/opencode-compact-resume/` 仍在。
-  缺少 `.install-info` 说明副本早于 0.1.5，重跑 `install.sh` 刷新。
+- **压缩后没有提醒**：先确认未设置 `OPENCODE_COMPACT_RESUME_DISABLED`、会话不是子会话、插件已加载（v2 用 `opencode plugin list` 与启动日志 `msg="loading plugin"`；v1 查 `opencode debug info` 的 `plugins:` 列表）。
+  再确认 `opencode.json(c)` 中只有一条本插件注册，且没有旧版 `install.sh` 留下的 `plugin/opencode-compact-resume.ts` 或 `opencode-compact-resume-lib/`。
   该故障没有插件日志，因为 `import` 在钩子注册前就失败。
 - **1.x 宿主用 `setup` 加载插件**：部分 1.x 宿主把经典 input（`client` / `directory`）传给 `setup`。入口识别该形态后转交 `server()`，返回 v1 钩子表，提醒照常工作；若该 input 没有 `session.promptAsync` / `session.prompt`，插件保持 inert，仅在 `verbose` 下记一条 `info`，不再每次启动打印告警。1.18.14 实测只调用 `server()`。
 - **v2 加载日志出现 `resume inactive`**：只有带 `session` 域的 v2 形态 ctx 才会告警。缺 `event.subscribe` 时告警附带 `keys` / `session` / `event` / `subscribe` / `directory`，可直接报告宿主路径；缺 `session.synthetic` 与 `session.prompt` 时另一条告警。非 v2 形态的 ctx（如宿主检查调用、`{}`）静默 inert，不再打印该行。
-- **v2 安装失败**：说明符可能以 `name@` 开头。v2 按最后一个 `@` 切分后会尝试从 registry 安装；改用裸 `git+https://…`。
-- **两个宿主都装不上**：克隆需要仓库可访问；仓库自带 `dist/`，宿主安装不再需要构建依赖。查看宿主日志中的 `Failed to install plugin`。
+- **v2 安装失败**：确认包名写成裸名 `opencode-compact-resume`；带 `@` 的说明符按最后一个 `@` 切分，格式错误会回落或解析失败。
+- **两个宿主都装不上**：确认 npm registry 可访问、包名拼写正确；包已包含构建好的 `dist/`，宿主安装不需要构建依赖。查看宿主日志中的 `Failed to install plugin`。
 - **提醒文案没生效**：v1 需使用元组选项或环境变量；v2 在插件加载时读取 `options` 字段。
 - **同一会话收到两条提醒**：插件被注册了两次，或宿主重复派发同一压缩事件；确认插件只注册一次。
 - **日志里有投递错误**：warning 与 error 默认就写日志，带上会话 id、尝试次数与完整错误对象（v1 的真实原因常在 `data.message`，`message` 只剩 `UnknownError`）；`verbose` 才记录 info/debug。
@@ -266,8 +176,19 @@ OpenCode v1 在压缩后追加一个通用的合成“继续”回合。若该�
 
 ```sh
 NODE_ENV=development npm ci    # 安装开发依赖（本机默认 NODE_ENV=production，需显式指定）
-npm run check                  # lint + 类型检查 + 测试（含 install.sh 用例）
+npm run check                  # lint + 类型检查 + 测试
 npm run build                  # 重建 dist/
 ```
 
-`dist/` 入库供 `install.sh` 直接复制；改完源码先构建再提交，避免仓库内副本过期。
+`dist/` 入库随包发布；改完源码先构建再提交，避免仓库内副本过期。
+
+### 发布
+
+发布走 npm 官方流程：GitHub Actions 工作流 `.github/workflows/publish.yml` 使用 npm Trusted Publishing（OIDC）发布，无长期 token。
+
+1. 更新 `package.json` 与 `package-lock.json` 的版本号，提交并推送。
+2. 打标签并推送：`git tag -a v<version> -m "opencode-compact-resume <version>" && git push origin refs/tags/v<version>`。
+3. 工作流运行 `npm ci`、`npm run check`、校验标签与版本一致后执行 `npm publish --access public`。
+4. 核对上线：`npm view opencode-compact-resume versions --json` 与 `npm view opencode-compact-resume dist-tags --json`。
+
+新包首次发布须先在本地完成（npm 只允许已存在的包配置 Trusted Publisher）：`npm login` 后执行 `npm publish --access public`，再到 npmjs.com 配置 Trusted Publisher（仓库 `xxmawhu/opencode-compact-resume`，workflow 文件名 `publish.yml`，勾选 `Allow npm publish`）。后续版本全部由标签触发工作流发布。

@@ -3,7 +3,7 @@ node_modules/
 coverage/
 *.tsbuildinfo
 
-# dist/ is committed: install.sh copies the built plugin without a build step
+# dist/ is committed: the npm package publishes it directly (no consumer build step)
 
 # 运行时目录（不进入版本控制）
 issues/
@@ -15,10 +15,9 @@ memory/
 tmp-issues/
 /.var/
 
-# 测试产物（install.sh 沙箱目录）
-tests/.tmp*/
+# 测试产物（临时目录）
 
-# 项目根 AGENTS.md 由模板分发（git init --template / install.sh）生成，不入库
+# 项目根 AGENTS.md 由模板分发（git init --template）生成，不入库
 AGENTS.md
 
 # 日志
