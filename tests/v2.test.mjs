@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import path from "node:path";
 
 import { DEFAULT_TEXT } from "../dist/constants.js";
 import { setupV2, V2_COMPACTION_ENDED } from "../dist/v2.js";
@@ -36,6 +38,7 @@ function makeContext({
   options = {},
   events = [],
   sessions = {},
+  location,
   withSynthetic = true,
   withPrompt = false,
 } = {}) {
@@ -55,6 +58,7 @@ function makeContext({
   }
   const ctx = {
     options,
+    ...(location ? { location: { directory: location } } : {}),
     session,
     event: {
       subscribe: (subscribeOptions) => {
@@ -66,7 +70,11 @@ function makeContext({
   return { ctx, calls };
 }
 
-const compaction = (sessionID) => ({ type: V2_COMPACTION_ENDED, data: { sessionID } });
+const compaction = (sessionID, location) => ({
+  type: V2_COMPACTION_ENDED,
+  ...(location ? { location: { directory: location } } : {}),
+  data: { sessionID },
+});
 
 test("subscribes to compaction.ended and injects a synthetic reminder", async () => {
   const { ctx, calls } = makeContext({ events: [compaction("s1")] });
@@ -202,6 +210,67 @@ test("non-v2 context without a session domain stays silent", async () => {
     console.log = originalLog;
   }
   assert.deepEqual(logs, []);
+});
+
+test("only the matching location instance handles a broadcast compaction event", async () => {
+  const directories = ["/repo/alpha", "/repo/beta", "/repo/gamma", "/repo/delta", "/repo/epsilon"];
+  const event = compaction("s1", "/repo/alpha");
+  const instances = directories.map((directory) =>
+    makeContext({ location: directory, events: [event] }),
+  );
+  const cleanups = [];
+  for (const { ctx } of instances) cleanups.push(await setupV2(ctx));
+  try {
+    await waitFor(() => instances[0].calls.synthetic.length === 1);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(instances[0].calls.synthetic.length, 1);
+    for (const instance of instances.slice(1)) {
+      assert.equal(instance.calls.synthetic.length, 0);
+    }
+  } finally {
+    for (const cleanup of cleanups) cleanup();
+  }
+});
+
+test("location comparison normalizes paths and resolves symlinks", async () => {
+  const base = mkdtempSync(path.join(process.cwd(), "tests", ".tmp-location-"));
+  const real = path.join(base, "real");
+  const link = path.join(base, "link");
+  try {
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const nonCanonical = path.join(real, "..", "real");
+    const relInstance = makeContext({
+      location: link,
+      events: [compaction("s1", `${nonCanonical}/`)],
+    });
+    const cleanup = await setupV2(relInstance.ctx);
+    try {
+      await waitFor(() => relInstance.calls.synthetic.length === 1);
+      assert.equal(relInstance.calls.synthetic.length, 1);
+    } finally {
+      cleanup();
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("missing location metadata on either side keeps permissive compatibility", async () => {
+  const instanceKnown = makeContext({ location: "/repo/alpha", events: [compaction("s1")] });
+  const eventKnown = makeContext({ events: [compaction("s1", "/repo/alpha")] });
+  const c1 = await setupV2(instanceKnown.ctx);
+  const c2 = await setupV2(eventKnown.ctx);
+  try {
+    await waitFor(
+      () => instanceKnown.calls.synthetic.length === 1 && eventKnown.calls.synthetic.length === 1,
+    );
+    assert.equal(instanceKnown.calls.synthetic.length, 1);
+    assert.equal(eventKnown.calls.synthetic.length, 1);
+  } finally {
+    c1();
+    c2();
+  }
 });
 
 test("context without send transports stays inert and never subscribes", async () => {

@@ -16,6 +16,7 @@
 两个入口共用同一套注入内核：
 
 - **每次压缩注入一次** —— 每个压缩完成事件发出一条提醒；同一次事件的并发重复调用被丢弃。
+- **多 location 按归属过滤** —— v2 服务端向所有 location 广播事件，插件按事件 `location.directory` 过滤，只有归属实例处理。
 - **v1 延迟到空闲投递** —— `session.compacted` 在压缩 run 内发布，此时 `promptAsync` 只落库、不排回合（opencode#46842）；v1 先挂起，收到 `session.idle` 或 `session.status(idle)` 后再投递一次。
 - **投递被拒重试一次** —— 拒绝后等 1 秒重试一次；重试和最终失败都写入默认日志（warn/error，无需开启 `verbose`），失败后由下一次压缩事件重新尝试。
 - **跳过子会话** —— 子代理由父会话编排；需要时用 `includeChildSessions` 打开。

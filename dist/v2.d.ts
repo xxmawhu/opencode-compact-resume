@@ -7,8 +7,12 @@ export interface V2SessionInfo {
 export type V2SessionGetResult = V2SessionInfo | {
     data?: V2SessionInfo;
 } | undefined;
+export interface V2Location {
+    directory?: string;
+}
 export interface V2Event {
     type?: string;
+    location?: V2Location;
     data?: {
         sessionID?: string;
     };
@@ -24,6 +28,7 @@ export interface V2SubscribeOptions {
  */
 export interface V2Context {
     options?: RawOptions;
+    location?: V2Location;
     session: {
         synthetic?(input: {
             sessionID: string;

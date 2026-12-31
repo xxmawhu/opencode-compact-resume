@@ -1,3 +1,5 @@
+import { realpath } from "node:fs/promises";
+import path from "node:path";
 import { PLUGIN_ID } from "./constants.js";
 import { PluginError } from "./errors.js";
 import { createResumeInjector, describeError } from "./injector.js";
@@ -94,6 +96,8 @@ async function consumeCompactionEvents(ctx, injector, controller, logger) {
         for await (const event of stream) {
             if (event?.type !== V2_COMPACTION_ENDED)
                 continue;
+            if (!(await belongsToLocation(ctx, event)))
+                continue;
             await injector.handle(event.data?.sessionID, `v2.${V2_COMPACTION_ENDED}`);
         }
     }
@@ -103,6 +107,35 @@ async function consumeCompactionEvents(ctx, injector, controller, logger) {
                 error: describeError(error),
             });
         }
+    }
+}
+/**
+ * v2 event streams deliver every server location's events to every loaded
+ * plugin instance. Without this filter one compaction injects once per
+ * location instance. When either side has no directory metadata (single
+ * location host, older v2 build), keep the previous permissive behavior.
+ */
+async function belongsToLocation(ctx, event) {
+    const ownDirectory = ctx.location?.directory;
+    const eventDirectory = event.location?.directory;
+    if (!ownDirectory || !eventDirectory)
+        return true;
+    const ownResolved = path.resolve(ownDirectory);
+    const eventResolved = path.resolve(eventDirectory);
+    if (ownResolved === eventResolved)
+        return true;
+    const [ownReal, eventReal] = await Promise.all([
+        realpathSafe(ownResolved),
+        realpathSafe(eventResolved),
+    ]);
+    return ownReal !== undefined && eventReal !== undefined && ownReal === eventReal;
+}
+async function realpathSafe(target) {
+    try {
+        return await realpath(target);
+    }
+    catch {
+        return undefined;
     }
 }
 async function sendV2(ctx, sessionID, text) {

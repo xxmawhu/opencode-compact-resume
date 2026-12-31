@@ -1,3 +1,6 @@
+import { realpath } from "node:fs/promises";
+import path from "node:path";
+
 import { PLUGIN_ID } from "./constants.js";
 import { PluginError } from "./errors.js";
 import { createResumeInjector, describeError, type InjectorLog } from "./injector.js";
@@ -13,8 +16,13 @@ export interface V2SessionInfo {
 
 export type V2SessionGetResult = V2SessionInfo | { data?: V2SessionInfo } | undefined;
 
+export interface V2Location {
+  directory?: string;
+}
+
 export interface V2Event {
   type?: string;
+  location?: V2Location;
   data?: {
     sessionID?: string;
   };
@@ -32,6 +40,7 @@ export interface V2SubscribeOptions {
  */
 export interface V2Context {
   options?: RawOptions;
+  location?: V2Location;
   session: {
     synthetic?(input: { sessionID: string; text: string; description?: string }): Promise<unknown>;
     prompt?(input: { sessionID: string; text: string }): Promise<unknown>;
@@ -155,6 +164,7 @@ async function consumeCompactionEvents(
     // the subscription; there is no cycle guard because the stream owns it.
     for await (const event of stream) {
       if (event?.type !== V2_COMPACTION_ENDED) continue;
+      if (!(await belongsToLocation(ctx, event))) continue;
       await injector.handle(event.data?.sessionID, `v2.${V2_COMPACTION_ENDED}`);
     }
   } catch (error) {
@@ -163,6 +173,36 @@ async function consumeCompactionEvents(
         error: describeError(error),
       });
     }
+  }
+}
+
+/**
+ * v2 event streams deliver every server location's events to every loaded
+ * plugin instance. Without this filter one compaction injects once per
+ * location instance. When either side has no directory metadata (single
+ * location host, older v2 build), keep the previous permissive behavior.
+ */
+async function belongsToLocation(ctx: V2Context, event: V2Event): Promise<boolean> {
+  const ownDirectory = ctx.location?.directory;
+  const eventDirectory = event.location?.directory;
+  if (!ownDirectory || !eventDirectory) return true;
+
+  const ownResolved = path.resolve(ownDirectory);
+  const eventResolved = path.resolve(eventDirectory);
+  if (ownResolved === eventResolved) return true;
+
+  const [ownReal, eventReal] = await Promise.all([
+    realpathSafe(ownResolved),
+    realpathSafe(eventResolved),
+  ]);
+  return ownReal !== undefined && eventReal !== undefined && ownReal === eventReal;
+}
+
+async function realpathSafe(target: string): Promise<string | undefined> {
+  try {
+    return await realpath(target);
+  } catch {
+    return undefined;
   }
 }
 
